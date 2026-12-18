@@ -1,28 +1,19 @@
 {
-  "name": "backend",
-  "version": "1.0.0",
-  "main": "index.js",
-  "type": "module",
+  "name": "project-management",
+  "private": true,
   "scripts": {
-    "dev": "nodemon src/index.js",
-    "start": "node src/index.js"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "dependencies": {
-    "axios": "^1.20.0",
-    "bcryptjs": "^3.0.3",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.1",
-    "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.10.1",
-    "multer": "^2.4.0"
+    "setup": "npm --prefix frontend ci && npm --prefix backend ci",
+    "dev": "npm --prefix frontend run dev",
+    "backend": "npm --prefix backend start",
+    "build": "npm --prefix frontend run build",
+    "preview": "npm --prefix frontend run preview",
+    "lint": "npm --prefix frontend run lint",
+    "test": "npm --prefix backend test",
+    "e2e": "npm run build && node backend/e2e/workflows.mjs",
+    "email:check": "npm --prefix backend run email:check"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "mongodb-memory-server-core": "^12.0.0",
+    "playwright-core": "^1.66.1"
   }
 }
