@@ -374,14 +374,16 @@ try {
     await call(first,"POST","agent/chat",question,403);
     await call(second,"DELETE",path);
     assert.equal(assets.size,1);
-    const recovery = await second.newPage();
+    // Request recovery signed out. Keep the member session for the revocation check.
+    const recovery = await browser.newPage({ baseURL });
     await recovery.goto("/login");
     await recovery.getByText("Forgot password?").click();
     await recovery.locator('input[type=email]').fill(member.email);
+    const mailStart = messages.length;
     await recovery.getByRole("button",{name:"Request reset link"}).click();
     await recovery.getByText(/If registered/).waitFor();
-    await new Promise(resolve => setTimeout(resolve,250));
-    const reset = messages.pop().split("#")[1];
+    const reset = await Promise.race([resetMail, new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Missing reset email")), 6000).unref())]);
     await recovery.goto("/account/reset#" + reset);
     const replacement = randomUUID();
     await recovery.locator('[name=password]').fill(replacement);
