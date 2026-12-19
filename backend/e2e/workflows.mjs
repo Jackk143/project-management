@@ -382,8 +382,10 @@ try {
     const mailStart = messages.length;
     await recovery.getByRole("button",{name:"Request reset link"}).click();
     await recovery.getByText(/If registered/).waitFor();
-    const reset = await Promise.race([resetMail, new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Missing reset email")), 6000).unref())]);
+    const findReset = () => messages.slice(mailStart).find(text => text.includes("/account/reset#"));
+    for (let i = 0; i < 100 && !findReset(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(findReset(), "Missing reset email");
+    const reset = findReset().split("#")[1];
     await recovery.goto("/account/reset#" + reset);
     const replacement = randomUUID();
     await recovery.locator('[name=password]').fill(replacement);
