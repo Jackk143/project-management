@@ -10,6 +10,15 @@ import { cloudinary } from "../src/utils/cloudinary.js";
 import { Writable } from "node:stream";
 import { reminders } from "../src/services/mail.js";
 import app from "../src/app.js";
+
+// Surface the failing test location even when Actions logs require sign-in.
+if (process.env.GITHUB_ACTIONS === "true") {
+    process.on("uncaughtExceptionMonitor", error => {
+        const line = error.stack?.match(/workflows\.mjs:(\d+)/)?.[1] || 1;
+        const kind = String(error.name).replace(/[^a-zA-Z.]/g, "");
+        console.log(`::error file=backend/e2e/workflows.mjs,line=${line}::E2E ${kind} at line ${line}`);
+    });
+}
 import { generateRepeats } from "../src/services/repeat.js";
 
 Object.assign(process.env, {
