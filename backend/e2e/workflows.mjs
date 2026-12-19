@@ -378,9 +378,12 @@ try {
     const recovery = await browser.newPage({ baseURL });
     await recovery.goto("/login");
     await recovery.getByText("Forgot password?").click();
-    await recovery.locator('input[type=email]').fill(member.email);
+    await recovery.waitForURL("**/account/forgot");
+    await recovery.locator('.account-form input[name=email]').fill(member.email);
     const mailStart = messages.length;
+    const response = recovery.waitForResponse("**/api/recovery/forgot", { timeout: 6000 });
     await recovery.getByRole("button",{name:"Request reset link"}).click();
+    assert.equal((await response).status(), 200);
     await recovery.getByText(/If registered/).waitFor();
     const findReset = () => messages.slice(mailStart).find(text => text.includes("/account/reset#"));
     for (let i = 0; i < 100 && !findReset(); i++) await new Promise(resolve => setTimeout(resolve, 50));
