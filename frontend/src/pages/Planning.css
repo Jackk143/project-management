@@ -1,0 +1,36 @@
+.planner { border:0; min-width:0; padding:0; margin:0; display:grid; gap:18px; grid-template-columns:minmax(0,1fr); color:#253452; font-size:14px; }
+.plan-panel { min-width:0; padding:22px; border:1px solid var(--border); border-radius:16px; background:white; overflow-wrap:anywhere; }
+.planner .plan-line { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.planner form.plan-line,.planner form .plan-line { align-items:end; margin:14px 0; }
+.planner :is(h2,h3) { margin:0 auto 0 0; color:#182744; }
+.planner h2 { font-size:21px; }
+.plan-panel > .plan-line:first-child { margin-bottom:18px; }
+.planner article,.planner details,.plan-panel > h3 { margin:18px 0; padding-top:16px; border-top:1px solid var(--border); }
+.planner button,.planner input,.planner select,.plan-select { font:inherit; font-size:14px; padding:9px 12px; max-width:100%; border-radius:10px; border:1px solid var(--border); background:white; color:#374564; }
+.planner button,.planner summary { cursor:pointer; }
+.planner button { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+.planner button:hover { background:#eef0ff; color:#4334bb; }
+.planner button.primary,.planner button[aria-pressed=true] { background:#5645d8; border-color:#5645d8; color:white; }
+.planner label { display:grid; gap:6px; min-width:0; font-size:13px; }
+.planner label.dependency { display:flex; align-items:center; margin-top:10px; }
+.planner progress { margin:14px 6px 6px 0; accent-color:#5144d7; }
+.planner .plan-row { display:grid; grid-template-columns:2fr 1fr 1fr 1fr; width:100%; text-align:left; margin-top:10px; padding:15px; font-size:13px; }
+.plan-row strong { font-size:15px; color:#1c2b4d; }
+.plan-row small,.planner [role=alert] { grid-column:1/-1; color:#ac403b; }
+.plan-scroll { overflow:auto; margin:16px 0; }
+.plan-month { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); min-width:720px; gap:3px; }
+.plan-month > * { padding:8px; background:#f6f7fc; border-radius:7px; }
+.plan-month > div { min-height:104px; }
+.plan-month .current { box-shadow:inset 0 0 0 2px #6152db; }
+.plan-timeline { min-width:980px; }
+.plan-timeline > div { display:grid; grid-template-columns:190px repeat(var(--days),minmax(0,1fr)); align-items:center; padding:7px 0; border-bottom:1px solid #edf0f6; }
+.plan-timeline > div > span { padding-right:8px; }
+.plan-timeline button,.plan-month button { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; width:100%; margin-top:3px; padding:6px; border:0; background:#dedaff; color:#392b94; font-size:12px; }
+.plan-scroll button.finished { background:#d3f5eb; color:#13644d; }
+.plan-scroll button.marker { background:#ffebca; color:#8b5100; }
+@media(max-width:650px) {
+    .plan-panel { padding:13px; }
+    .planner .plan-row { grid-template-columns:1fr 1fr; }
+    .planner nav.plan-line { display:grid; grid-template-columns:1fr 1fr; }
+    .planner label { width:100%; }
+}

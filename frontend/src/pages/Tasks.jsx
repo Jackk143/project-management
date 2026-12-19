@@ -1,6 +1,8 @@
 import { useLoad } from "../services/useLoad.js";
+import { Plus, Columns3, List, RotateCcw } from "lucide-react";
 import { Board, Details } from "../components/TaskWork.jsx";
-import { useMemo, useState } from "react";
+import { useGitHubPolling } from "../services/useGitHubPolling.js";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import Button from "../components/ui/Button.jsx";
@@ -81,6 +83,15 @@ const Tasks = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [projects, setProjects] = useState([]);
     const [tasks, setTasks] = useState([]);
+    useGitHubPolling(tasks);
+    useEffect(() => {
+        function refresh({ detail }) {
+            setTasks(rows => rows.map(task => task._id === detail.id
+                ? { ...task, development: detail.development, status: detail.status } : task));
+        }
+        window.addEventListener("development-updated", refresh);
+        return () => window.removeEventListener("development-updated", refresh);
+    }, []);
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState("");
     const [error, setError] = useState("");
@@ -140,6 +151,7 @@ const Tasks = () => {
                         ...task,
                         projectId: project._id,
                         projectName: project.name,
+                        repositories: project.repositories,
                         projectRole: project.role
                     }));
                 })
@@ -294,6 +306,7 @@ const Tasks = () => {
             if (byEmail) setNotice(result.data.delivery === "failed"
                 ? "Task saved, but email delivery failed. Edit the task to retry."
                 : result.data.delivery === "assigned" ? "Member assigned and notified." : "Invitation sent. Assignment is pending acceptance.");
+            if (focusId && !editingTask) setSearchParams({ projectId: targetProjectId });
             closeTaskModal();
             await loadProjectsAndTasks();
         } catch (submitError) {
@@ -318,34 +331,37 @@ const Tasks = () => {
         }
     };
 
-    const handleStatusUpdate = async (taskId, status) => {
+    const [saving, setSaving] = useState(null);
+    async function changeField(taskId, field, value) {
+        if (saving) return;
+        const previous = tasks.find(t => t._id === taskId)?.[field];
+        const apply = next => setTasks(rows => rows.map(t => t._id === taskId ? { ...t, [field]: next } : t));
+        setSaving(taskId);
+        setError("");
+        apply(value);
         try {
-            await updateTask(taskId, { status });
-            await loadProjectsAndTasks();
-        } catch (statusError) {
-            console.error("Failed to update task status:", statusError);
-            setError(getApiErrorMessage(statusError, "Failed to update task status."));
-        }
-    };
-
-    const handlePriorityUpdate = async (taskId, priority) => {
-        try {
-            await updateTask(taskId, { priority });
-            await loadProjectsAndTasks();
-        } catch (priorityError) {
-            console.error("Failed to update task priority:", priorityError);
-            setError(getApiErrorMessage(priorityError, "Failed to update task priority."));
-        }
-    };
+            await updateTask(taskId, { [field]: value });
+        } catch (err) {
+            apply(previous);
+            setError(getApiErrorMessage(err, "Could not save the change."));
+        } finally { setSaving(null); }
+    }
+    const handleStatusUpdate = (id, status) => changeField(id, "status", status);
+    const handlePriorityUpdate = (id, priority) => changeField(id, "priority", priority);
 
     const [board, setBoard] = useState(false);
     const [person, setPerson] = useState("");
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const [deadline, setDeadline] = useState("");
     const assignees = new Map(tasks.filter(t => t.assignedTo).map(t => [t.assignedTo._id, t.assignedTo.name]));
+    const focusId = searchParams.get("task");
+    const activeStatus = searchParams.get("status") || (searchParams.has("open") ? "OPEN" : statusFilter);
+    const filterCount = [selectedProjectId, activeStatus !== "ALL", priorityFilter !== "ALL", person, deadline].filter(Boolean).length;
     const filteredTasks = useMemo(() => {
         return tasks.filter((task) => {
+            if (focusId) return task._id === focusId;
             const matchesProject = !selectedProjectId || task.projectId === selectedProjectId;
-            const matchesStatus = statusFilter === "ALL" || task.status === statusFilter;
+            const matchesStatus = activeStatus === "ALL" || (activeStatus === "OPEN" && task.status !== "COMPLETED") || task.status === activeStatus;
             const matchesPriority = priorityFilter === "ALL" || task.priority === priorityFilter;
             const matchesSearch = !searchTerm || task.title.toLowerCase().includes(searchTerm.toLowerCase()) || (task.description || "").toLowerCase().includes(searchTerm.toLowerCase());
 
@@ -355,7 +371,7 @@ const Tasks = () => {
             if (deadline === "late" && (!due || due >= new Date().toISOString().slice(0,10) || task.status === "COMPLETED")) return false;
             return matchesProject && matchesStatus && matchesPriority && matchesSearch;
         });
-    }, [tasks, selectedProjectId, statusFilter, priorityFilter, searchTerm, person, deadline]);
+    }, [tasks, selectedProjectId, activeStatus, priorityFilter, searchTerm, person, deadline, focusId]);
 
     return (
         <div className="page-shell">
@@ -366,7 +382,7 @@ const Tasks = () => {
                 </div>
 
                 <Button type="button" onClick={openCreateModal} disabled={selectedProjectId ? !getTaskPermission(selectedProjectId).canCreate : !projects.some(p => p.role !== "VIEWER")}>
-                    New Task
+                    <Plus size={17}/> New Task
                 </Button>
             </div>
 
@@ -377,7 +393,22 @@ const Tasks = () => {
                 </div>
             )}
 
-            <Card className="task-filters-card">
+            <div className="work-row task-tools">
+                <div className="switcher">
+                    <button aria-pressed={!board} onClick={() => setBoard(false)}><List size={16}/>Table view</button>
+                    <button aria-pressed={board} onClick={() => setBoard(true)}><Columns3 size={16}/>Board view</button>
+                </div>
+                {!focusId && <input type="search" aria-label="Search tasks" value={searchTerm}
+                    placeholder="Search tasks" onChange={event => setSearchTerm(event.target.value)} />}
+                {(focusId || filterCount > 0 || searchTerm) && <button className="clear-filters" onClick={() => {
+                    setPerson(""); setDeadline(""); setStatusFilter("ALL"); setPriorityFilter("ALL");
+                    setSearchTerm(""); setSelectedProjectId(""); setSearchParams({});
+                }}><RotateCcw size={14}/> {focusId ? "Show all tasks" : "Reset"}</button>}
+                {!focusId && <button className="filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+                    {filtersOpen ? "Hide filters" : "Filters"}{filterCount > 0 && " (" + filterCount + ")"}
+                </button>}
+            </div>
+            {!focusId && filtersOpen && <Card className="task-filters-card">
                 <div className="task-filters">
                     <div className="task-filter-field">
                         <label htmlFor="project-filter">Project</label>
@@ -386,6 +417,7 @@ const Tasks = () => {
                             value={selectedProjectId}
                             onChange={(event) => {
                                 const nextProjectId = event.target.value;
+                                setStatusFilter(activeStatus);
                                 setSelectedProjectId(nextProjectId);
                                 setSearchParams(nextProjectId ? { projectId: nextProjectId } : {});
                             }}
@@ -403,10 +435,14 @@ const Tasks = () => {
                         <label htmlFor="status-filter">Status</label>
                         <select
                             id="status-filter"
-                            value={statusFilter}
-                            onChange={(event) => setStatusFilter(event.target.value)}
+                            value={activeStatus}
+                            onChange={event => {
+                                setStatusFilter(event.target.value);
+                                setSearchParams(selectedProjectId ? { projectId: selectedProjectId } : {});
+                            }}
                         >
                             <option value="ALL">All</option>
+                            <option value="OPEN">Open tasks</option>
                             {STATUS_OPTIONS.map((status) => (
                                 <option key={status} value={status}>
                                     {formatLabel(status)}
@@ -431,29 +467,18 @@ const Tasks = () => {
                         </select>
                     </div>
 
-                    <div className="task-filter-field task-search-field">
-                        <label htmlFor="task-search">Search</label>
-                        <Input
-                            label=""
-                            name="task-search"
-                            value={searchTerm}
-                            onChange={(event) => setSearchTerm(event.target.value)}
-                            placeholder="Search tasks"
-                        />
-                    </div>
-                </div>
-            </Card>
 
-            <div className="work-row">
-                <button onClick={() => setBoard(!board)}>{board ? "Table view" : "Board view"}</button>
-                <select aria-label="Assignee" value={person} onChange={e => setPerson(e.target.value)}>
+                <label className="task-filter-field">Assignee<select aria-label="Assignee" value={person} onChange={e => setPerson(e.target.value)}>
                     <option value="">All assignees</option><option value="none">Unassigned</option>
                     {[...assignees].map(([id,name]) => <option key={id} value={id}>{name}</option>)}
-                </select>
-                <select aria-label="Deadline" value={deadline} onChange={e => setDeadline(e.target.value)}>
+                </select></label>
+                <label className="task-filter-field">Deadline<select aria-label="Deadline" value={deadline} onChange={e => setDeadline(e.target.value)}>
                     <option value="">All deadlines</option><option value="late">Overdue</option><option value="none">No date</option>
-                </select>
-            </div>
+                </select></label>
+
+                </div>
+            </Card>}
+
             {loading ? (
                 <Card>
                     <Loading text="Loading tasks..." />
@@ -473,7 +498,7 @@ const Tasks = () => {
                     </div>
                 </Card>
             ) : board ? (
-                <Board tasks={filteredTasks} statuses={STATUS_OPTIONS} move={handleStatusUpdate} permission={getTaskPermission} />
+                <Board saving={saving} tasks={filteredTasks} statuses={STATUS_OPTIONS} move={handleStatusUpdate} permission={getTaskPermission} />
             ) : (
                 <Card className="task-table-card">
                     <div className="task-table-wrapper">
@@ -501,13 +526,15 @@ const Tasks = () => {
                                                 <div className="task-title-cell">
                                                     <strong>{task.title}</strong>
                                                     <Details task={task} edit={permissions.canEdit} />
-                                                    <small>{task.description || "No description provided"}</small>
+                                                    {task.description && <small>{task.description}</small>}
                                                 </div>
                                             </td>
                                             <td>{task.projectName}</td>
                                             <td>
                                                 {permissions.canEdit ? (
                                                     <select
+                                                        aria-label={"Status for " + task.title}
+                                                        disabled={!!saving} data-state={task.status}
                                                         value={task.status}
                                                         onChange={(event) => handleStatusUpdate(task._id, event.target.value)}
                                                         className="task-inline-select"
@@ -525,6 +552,8 @@ const Tasks = () => {
                                             <td>
                                                 {permissions.canEdit ? (
                                                     <select
+                                                        aria-label={"Priority for " + task.title}
+                                                        disabled={!!saving} data-state={task.priority}
                                                         value={task.priority}
                                                         onChange={(event) => handlePriorityUpdate(task._id, event.target.value)}
                                                         className="task-inline-select"

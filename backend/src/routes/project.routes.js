@@ -1,4 +1,5 @@
 import { Router } from "express";
+import planning from "./planning.js";
 
 import {
     createProject,
@@ -16,6 +17,7 @@ import {
 import { getDashboard } from "../services/dashboard.service.js";
 
 const router = Router();
+router.use("/:projectId/planning", verifyJWT, planning);
 
 router.get("/dashboard", verifyJWT, async (req, res) => {
     res.json(await getDashboard(req.user._id));

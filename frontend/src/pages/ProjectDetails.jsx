@@ -1,9 +1,10 @@
+import { InviteReceipt } from "../components/Workspace.jsx";
 import { useLoad } from "../services/useLoad.js";
 import { TeamTools } from "../components/Workspace.jsx";
 import { ProjectDates, ProjectSchedule } from "../components/project/ProjectDates.jsx";
 import { useState } from "react";
 import api from "../services/api.js";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import ProjectFilesSection from "../components/project/ProjectFilesSection.jsx";
 import Button from "../components/ui/Button.jsx";
@@ -13,6 +14,7 @@ import Loading from "../components/ui/Loading.jsx";
 
 import { useAuth } from "../context/useAuth.js";
 import { getProjectById } from "../services/project.service.js";
+import { Repositories } from "../components/GitHub.jsx";
 import {
     addMember,
     getProjectMembers,
@@ -78,6 +80,10 @@ const getApiErrorMessage = (error, fallback) => {
 
 const ProjectDetails = () => {
     const { projectId } = useParams();
+    const [query, setQuery] = useSearchParams();
+    const view = query.get("view");
+    const section = query.has("repo") || query.has("github") ? "GitHub"
+        : ["Team", "Files", "GitHub"].includes(view) ? view : "Overview";
     const navigate = useNavigate();
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState("");
@@ -90,6 +96,7 @@ const ProjectDetails = () => {
         try {
             const result = await api.patch("/projects/" + projectId, Object.fromEntries(form));
             setProject(result.data.data);
+            window.dispatchEvent(new Event("projects-changed"));
         } catch (error) {
             setSaveError(error.response?.data?.message || "Could not update project.");
         } finally {
@@ -103,6 +110,7 @@ const ProjectDetails = () => {
         setSaveError("");
         try {
             await api.delete("/projects/" + projectId);
+            window.dispatchEvent(new Event("projects-changed"));
             navigate("/projects", { replace: true });
         } catch (error) {
             setSaveError(error.response?.data?.message || "Could not finish deletion. Retry after checking storage.");
@@ -118,6 +126,7 @@ const ProjectDetails = () => {
     const [membersLoading, setMembersLoading] = useState(true);
     const [error, setError] = useState("");
     const [memberError, setMemberError] = useState("");
+    const [receipt, setReceipt] = useState(null);
     const [memberForm, setMemberForm] = useState({
         userId: "",
         role: "MEMBER"
@@ -188,10 +197,11 @@ const ProjectDetails = () => {
             setIsAddingMember(true);
             setMemberError("");
 
-            await addMember(projectId, {
+            const response = await addMember(projectId, {
                 identifier: trimmedUserId,
                 role: memberForm.role
             });
+            setReceipt({ ...response.data, projectId: projectId });
             window.dispatchEvent(new Event("invited"));
 
             setMemberForm({
@@ -236,9 +246,11 @@ const ProjectDetails = () => {
                 <div>
                     <p className="eyebrow">Project</p>
                     <h1>{project?.name || "Project details"}</h1>
+
                 </div>
 
-                <Link to="/projects" className="primary-button inline-button project-back-link">
+                <Link to={"/planning?projectId=" + projectId} className="primary-button inline-button">Open planner</Link>
+                <Link to="/projects" className="secondary-button inline-button project-back-link">
                     Back to projects
                 </Link>
             </div>
@@ -255,7 +267,16 @@ const ProjectDetails = () => {
                 </Card>
             ) : project ? (
                 <>
-                    <div className="project-detail-grid">
+                    <nav className="project-sections" aria-label="Project sections">
+                        {["Overview","Team","Files","GitHub"].map(label =>
+                            <button key={label} aria-pressed={section === label}
+                                onClick={() => setQuery({ view:label })}>{label}</button>)}
+                        <Link to={"/tasks?projectId=" + projectId}>Tasks</Link>
+                    </nav>
+                    {section === "GitHub" && (canManageMembers || project.repositories?.length ?
+                    <Repositories key={projectId} project={project} manage={canManageMembers} role={currentUserRole} />
+                        : <p>No repository linked to this project.</p>)}
+                    {section === "Overview" && <div className="project-detail-grid">
                         <Card className="project-summary-card">
                             <div className="project-summary-header">
                                 <span className="project-label">Overview</span>
@@ -264,7 +285,7 @@ const ProjectDetails = () => {
                                 )}
                             </div>
 
-                            <h2>{project.name}</h2>
+
 
                             <p className="project-description">
                                 {project.description || "No project description provided."}
@@ -302,37 +323,27 @@ const ProjectDetails = () => {
                             </div>
                         </Card>
 
-                        <Card className="project-summary-card">
-                            <div className="project-summary-header">
-                                <span className="project-label">Details</span>
-                            </div>
-
-                            <div className="project-detail-list">
-                                <div>
-                                    <span className="project-meta-label">Project ID</span>
-                                    <strong>{project._id}</strong>
-                                </div>
-                                <div>
-                                    <span className="project-meta-label">Owner</span>
-                                    <strong>{project.owner || "Not available"}</strong>
-                                </div>
-                                {project.status && (
-                                    <div>
-                                        <span className="project-meta-label">Status</span>
-                                        <strong>{project.status}</strong>
-                                    </div>
-                                )}
-                            </div>
+                        <Card className="project-summary-card project-people">
+                            <h3>Team</h3>
+                            {members.slice(0,5).map(member => <div key={member._id || member.user?._id}>
+                                <strong>{member.user?.name || member.user?.username}</strong>
+                                <span className="member-role-badge">{formatRole(member.role)}</span>
+                            </div>)}
+                            <button className="secondary-button" onClick={() => setQuery({view:"Team"})}>View team ({members.length})</button>
+                            <details><summary>Project ID</summary>{projectId}</details>
                         </Card>
-                    </div>
-
-                    <TeamTools key={projectId} id={projectId} role={currentUserRole} members={members} />
+                    </div>}
+                    {section === "Files" &&
                     <ProjectFilesSection
                         projectId={projectId}
                         currentUserRole={currentUserRole}
                         currentUserId={user?._id}
                     />
 
+                    }
+                    {section === "Team" && <>
+                    <InviteReceipt key={receipt?._id} result={receipt} projectId={projectId} dismiss={() => setReceipt(null)} />
+                    <TeamTools key={projectId} id={projectId} role={currentUserRole} members={members} />
                     <Card className="members-card">
                         <div className="members-header">
                             <div>
@@ -368,7 +379,7 @@ const ProjectDetails = () => {
                                         name="userId"
                                         value={memberForm.userId}
                                         onChange={handleMemberFormChange}
-                                        placeholder="Registered email or username"
+                                        placeholder="Email address or existing username"
                                     />
 
                                     <div className="member-role-field">
@@ -461,6 +472,7 @@ const ProjectDetails = () => {
                             </div>
                         )}
                     </Card>
+                    </>}
                 </>
             ) : null}
         </div>

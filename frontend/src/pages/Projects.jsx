@@ -1,8 +1,10 @@
 import { useLoad } from "../services/useLoad.js";
+import { ProjectIcon } from "../components/Sidebar.jsx";
+import { Plus, GitBranch } from "lucide-react";
 import { useWorkspace } from "../services/workspace.js";
 import { ProjectDates, ProjectSchedule } from "../components/project/ProjectDates.jsx";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import Button from "../components/ui/Button.jsx";
 import Card from "../components/ui/Card.jsx";
@@ -62,7 +64,8 @@ const Projects = () => {
     const [projects, setProjects] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [params, setParams] = useSearchParams();
+    const isModalOpen = params.has("new");
     const [form, setForm] = useState({ name: "", description: "" });
     const [submitLoading, setSubmitLoading] = useState(false);
     const [formError, setFormError] = useState("");
@@ -105,12 +108,12 @@ const Projects = () => {
     const openModal = () => {
         setForm({ name: "", description: "" });
         setFormError("");
-        setIsModalOpen(true);
+        setParams({ new: "1" });
     };
 
     const closeModal = () => {
         if (!submitLoading) {
-            setIsModalOpen(false);
+            setParams({}, { replace: true });
             setForm({ name: "", description: "" });
             setFormError("");
         }
@@ -146,6 +149,7 @@ const Projects = () => {
                 description: form.description.trim()
             });
 
+            window.dispatchEvent(new Event("projects-changed"));
             closeModal();
             await fetchProjects();
         } catch (createError) {
@@ -169,11 +173,11 @@ const Projects = () => {
                     className="primary-button inline-button"
                     onClick={openModal}
                 >
-                    New Project
+                    <Plus size={17}/> New Project
                 </button>
             </div>
 
-            <div className="work-row">
+            <div className="work-row project-tools">
                 <input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e => search(e.target.value)} />
                 <select aria-label="Project status" value={status} onChange={e => setStatus(e.target.value)}>
                     <option value="ALL">All projects</option><option value="ACTIVE">Active</option>
@@ -211,7 +215,7 @@ const Projects = () => {
                             >
                                 <div className="project-card-header">
                                     <div>
-                                        <span className="project-label">Project</span>
+                                        <ProjectIcon project={project}/>
                                         <h3>{project?.name || "Untitled project"}</h3>
                                     </div>
                                     <span className="project-role-badge">{role || "MEMBER"}</span>
@@ -237,6 +241,10 @@ const Projects = () => {
                                     </div>
                                 </div>
                             </button>
+                            {project?.status === "ACTIVE" && (project.repositories?.length > 0 || ["OWNER","ADMIN"].includes(role)) &&
+                                <Link className="project-github" to={"/projects/" + project._id + "?repo=" + (project.repositories?.[0]?.id || "")}>
+                                    <GitBranch size={16}/>{project.repositories?.length ? "GitHub workspace" : "Link GitHub repository"}
+                                </Link>}
                         </Card>
                     ))}
                 </div>

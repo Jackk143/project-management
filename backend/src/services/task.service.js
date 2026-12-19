@@ -233,13 +233,21 @@ const updateTask = async ({
     if (description !== undefined) {
         task.description = description;
     }
+    if (task.development && status !== undefined && status !== task.status &&
+        (status === "COMPLETED" || task.development.phase === "MERGED")) {
+        throw new Error("GitHub manages completion for linked tasks. Merge the pull request to complete this task.");
+    }
     if (status !== undefined) task.status = status;
     if (priority !== undefined) task.priority = priority;
     if (assignedTo !== undefined) {
         task.assignedTo = assignedTo;
     }
     if (dueDate !== undefined) {
+        if (task.repeat && !dueDate) throw new Error("Turn off recurrence before clearing the deadline.");
+        if (task.start && dueDate && new Date(dueDate).toISOString().slice(0,10) < task.start)
+            throw new Error("The deadline precedes the planned start.");
         task.dueDate = dueDate;
+        if (task.isModified("dueDate")) task.repeatDay = undefined;
     }
 
     if (checklist !== undefined) {
@@ -282,6 +290,8 @@ const deleteTask = async ({
 
     await ProjectFile.updateMany({ task: taskId }, { $unset: { task: 1 } });
     await Task.findByIdAndDelete(taskId);
+    await Task.updateMany({ project: task.project, dependencies: taskId },
+        { $pull: { dependencies: taskId }, $inc: { __v: 1 } });
     await Activity.deleteMany({ task: taskId, comment: true });
     await record(task.project, userId, "Deleted " + task.title);
 

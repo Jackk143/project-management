@@ -1,3 +1,4 @@
+import { InviteReceipt } from "../components/Workspace.jsx";
 import { useLoad } from "../services/useLoad.js";
 import { useMemo, useState } from "react";
 
@@ -75,6 +76,8 @@ const Members = () => {
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isConfirmOpen, setIsConfirmOpen] = useState(false);
     const [memberToRemove, setMemberToRemove] = useState(null);
+    const [memberQuery, setMemberQuery] = useState("");
+    const [receipt, setReceipt] = useState(null);
     const [memberForm, setMemberForm] = useState({ userId: "", role: "MEMBER" });
     const [submitting, setSubmitting] = useState(false);
     const [removing, setRemoving] = useState(false);
@@ -160,6 +163,7 @@ const Members = () => {
 
     const handleProjectChange = (event) => {
         const nextProjectId = event.target.value;
+        setMemberQuery("");
         setSelectedProjectId(nextProjectId);
 
         const nextProject = projects.find((project) => project.project?._id === nextProjectId);
@@ -193,12 +197,13 @@ const Members = () => {
             setSubmitting(true);
             setMemberError("");
 
-            await addMember(selectedProjectId, {
+            const response = await addMember(selectedProjectId, {
                 identifier: trimmedUserId,
                 role: memberForm.role
             });
+            setReceipt({ ...response.data, projectId: selectedProjectId });
             window.dispatchEvent(new Event("invited"));
-            window.alert("Invitation sent. The recipient can respond in Inbox.");
+
 
             setIsAddModalOpen(false);
             setMemberForm({ userId: "", role: "MEMBER" });
@@ -257,16 +262,21 @@ const Members = () => {
         return selectedProject?.project?.name || "Selected project";
     }, [projects, selectedProjectId]);
 
+    const matches = members.filter(({ user }) =>
+        [user?.name, user?.username, user?.email].join(" ").toLowerCase().includes(memberQuery.trim().toLowerCase())
+    );
+
     return (
         <div className="page-shell members-page-shell">
             <div className="page-header">
                 <div>
                     <p className="eyebrow">Workspace</p>
                     <h1>Members</h1>
+
                 </div>
             </div>
 
-            <p className="members-page-description">Manage members and their project access.</p>
+            <InviteReceipt key={receipt?._id} result={receipt} projectId={selectedProjectId} dismiss={() => setReceipt(null)} />
 
             {error && (
                 <div className="content-panel project-error-panel" role="alert">
@@ -321,10 +331,14 @@ const Members = () => {
                     <Card className="member-list-card">
                         <div className="members-header-row">
                             <div>
-                                <p className="eyebrow small-eyebrow">Access</p>
+                                <p className="eyebrow small-eyebrow">Team members</p>
                                 <h3>{selectedProjectName}</h3>
                             </div>
-                            <span className="project-role-badge">{selectedProjectRole}</span>
+                            <div className="work-row">
+
+                                <input type="search" aria-label="Find a member" placeholder="Find a member" value={memberQuery}
+                                    onChange={e => setMemberQuery(e.target.value)} />
+                            </div>
                         </div>
 
                         {membersLoading ? (
@@ -335,11 +349,12 @@ const Members = () => {
                             </div>
                         ) : (
                             <div className="members-list">
-                                {members.map((member) => {
+                                {!matches.length && <p>No members match your search.</p>}
+                                {matches.map((member) => {
                                     const user = member.user || {};
                                     const memberRole = member.role || "MEMBER";
                                     const displayName = user.name || user.username || "Unknown user";
-                                    const username = user.username || "unknown";
+                                    const username = user.username;
                                     const email = user.email || "No email";
                                     const initials = getInitials(displayName, username);
                                     const isRoleEditable = canManageMembers && memberRole !== "OWNER";
@@ -351,7 +366,7 @@ const Members = () => {
 
                                                 <div className="member-profile-info">
                                                     <strong>{displayName}</strong>
-                                                    <small>@{username}</small>
+                                                    {username && <small>@{username}</small>}
                                                     <small>{email}</small>
                                                 </div>
                                             </div>
@@ -424,7 +439,7 @@ const Members = () => {
                                 name="userId"
                                 value={memberForm.userId}
                                 onChange={handleMemberFormChange}
-                                placeholder="Registered email or username"
+                                placeholder="Email address or existing username"
                                 required
                             />
 

@@ -4,16 +4,17 @@ import express from "express";
 import mongoose from "mongoose";
 import axios from "axios";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { cloudinary } from "../src/utils/cloudinary.js";
 import { Writable } from "node:stream";
 import { reminders } from "../src/services/mail.js";
 import app from "../src/app.js";
+import { generateRepeats } from "../src/services/repeat.js";
 
 Object.assign(process.env, {
     NODE_ENV: "test", JWT_SECRET: randomUUID(), REFRESH_TOKEN_SECRET: randomUUID(),
-    MAIL_FROM: "test@example.invalid", RESEND_API_KEY: "fake", AI_SERVICE_URL: "", AI_CHAT_ENDPOINT: "", AI_API_KEY: ""
+    MAIL_PROVIDER: "resend", MAIL_FROM: "test@example.invalid", RESEND_API_KEY: "fake", AI_SERVICE_URL: "", AI_CHAT_ENDPOINT: "", AI_API_KEY: ""
 });
 const assets = new Set();
 cloudinary.config({ cloud_name: "test", api_key: "test", api_secret: "test" });
@@ -59,15 +60,13 @@ try {
     }
     async function signup(ctx, name) {
         const data = { email: name + "@example.invalid", name, username: name, password: randomUUID() };
-        await call(ctx, "POST", "auth/register", data);
+        await call(ctx, "POST", "auth/register", data, 202);
+        const otp = messages.pop().match(/\d{6}/)[0];
+        await call(ctx, "POST", "auth/register", { ...data, otp }, 201);
         return (await call(ctx, "POST", "auth/login", data)).data.user;
     }
     const owner = await signup(first,"leader");
     const member = await signup(second,"partner");
-    await call(second, "POST", "recovery/send");
-    const token = messages.pop().split("#")[1];
-    await call(second, "POST", "recovery/verify", { token });
-    await call(second, "POST", "recovery/verify", { token }, 400);
     const project = (await call(first, "POST", "projects", { name: "Release", startDate: "2026-12-14" })).data;
     const path = "projects/" + project._id;
     await call(first, "POST", path + "/members", { identifier: member.email, role: "MEMBER" });
@@ -123,6 +122,9 @@ try {
         assert.deepEqual(errors, [], route);
         assert.ok((await page.locator("body").innerText()).length > 30, route);
     }
+    await page.getByRole("button", { name: "Filters", exact:true }).click();
+    await page.getByLabel("Deadline", { exact:true }).waitFor();
+    await page.getByRole("button", { name: "Hide filters" }).click();
     await page.getByText("Board view", { exact:true }).click();
     await page.getByLabel("Move Review launch").selectOption("COMPLETED");
     await page.waitForLoadState("networkidle");
@@ -141,17 +143,21 @@ try {
     await page.locator('input[name="startDate"]').fill("2027-01-15");
     await page.locator('input[name="endDate"]').fill("2027-01-25");
     await page.getByRole("button",{ name: "Create project" }).click();
-    await page.getByText("Prototype", { exact: true }).waitFor();
+    await page.locator(".project-card").getByText("Prototype", { exact: true }).waitFor();
     await page.getByLabel("Search projects").fill("Prototype");
     assert.equal(await page.locator(".project-card").count(), 1);
-    await page.getByText("Prototype", { exact: true }).click();
+    await page.locator(".project-card").getByText("Prototype", { exact: true }).click();
+    const sections = page.getByRole("navigation", { name: "Project sections" });
+    await sections.getByRole("button", { name:"Team" }).click();
+    await page.getByText("Team access", { exact:true }).click();
+    await sections.getByRole("button", { name:"Overview" }).click();
     await page.getByText("Manage project").click();
     await page.locator('.project-edit select[name="status"]').selectOption("ARCHIVED");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForLoadState("networkidle");
     await page.goto("/projects");
     await page.getByLabel("Project status").selectOption("ARCHIVED");
-    await page.getByText("Prototype", { exact: true }).waitFor();
+    await page.locator(".project-card").getByText("Prototype", { exact: true }).waitFor();
     await page.goto("/tasks?projectId=" + project._id);
     await page.getByRole("button", { name: "New Task" }).click();
     await page.locator('input[name="title"]').fill("Browser task");
@@ -176,9 +182,6 @@ try {
     await page.getByText(/Invitation sent/).first().waitFor();
     const third = await browser.newContext({ baseURL });
     const newcomer = await signup(third, "newperson");
-    assert.equal((await call(third,"GET","workspace/task-invites")).length,0);
-    await call(third,"POST","recovery/send");
-    await call(third,"POST","recovery/verify",{token:messages.pop().split("#")[1]});
     const [offer] = await call(third,"GET","workspace/task-invites");
     assert.equal(offer.title, "Email assignment");
     await call(second,"POST","workspace/task-invites/" + offer._id + "/accept",{},404);
@@ -187,6 +190,175 @@ try {
     await call(second,"POST",path + "/tasks",{ title:"Denied",inviteEmail:owner.email },403);
     assert.equal((await call(first,"PATCH",offer._id,{inviteEmail:member.email})).data.delivery,"assigned");
     console.log("New recipient, verified acceptance, role checks and assignment by email passed");
+    Object.assign(process.env, { GITHUB_CLIENT_ID: "test", GITHUB_CLIENT_SECRET: randomUUID(),
+        GITHUB_COOKIE_KEY: randomUUID(), GITHUB_WEBHOOK_SECRET: randomUUID() });
+    const originalFetch = globalThis.fetch;
+    const issue = { number: 2, title: "Fix search", state: "open", updated_at: "2026-01-01T10:00:00Z" };
+    let pull;
+    const repository = { id: 24, full_name: "team/demo", default_branch: "main",
+        owner: { login: "team" }, permissions: { admin: true, push: true } };
+    globalThis.fetch = async (url, options) => {
+        if (url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: "mock" });
+        const route = new URL(url).pathname;
+        if (route === "/user") return Response.json({ login: "leader" });
+        if (route === "/user/installations") return Response.json({ total_count: 1,
+            installations: [{ id: 5, account: { login: "team" }, permissions: { issues: "write", actions: "read" } }] });
+        if (route === "/user/installations/5/repositories") return Response.json({ total_count: 1, repositories: [repository] });
+        if (route === "/repos/team/demo") return Response.json(repository);
+        if (route.endsWith("/contents")) return Response.json([{ name: "README.md", path: "README.md", type: "file", size: 5 }]);
+        if (route.endsWith("/contents/README.md")) return Response.json({ content: "SGVsbG8=", encoding: "base64", size: 5 });
+        if (route.endsWith("/branches")) return Response.json([{ name: "main", protected: true, commit: { sha: "abc" } }]);
+        if (route.endsWith("/commits")) return Response.json([{ sha: "abc", commit: { message: "Initial commit" } }]);
+        if (route.endsWith("/actions/runs")) return Response.json({ workflow_runs: [{ id: 3, head_sha: "abc", name: "Build", conclusion: "success" }] });
+        if (route.endsWith("/issues")) return Response.json([issue, { number: 3, pull_request: {} }]);
+        if (route.endsWith("/issues/2")) {
+            if (options.method === "PATCH") Object.assign(issue, JSON.parse(options.body), { updated_at: "2026-01-02T10:00:00Z" });
+            return Response.json(issue);
+        }
+        if (route.endsWith("/pulls/8")) return Response.json(pull);
+        if (route.endsWith("/pulls/8/files")) return Response.json([{ filename: "README.md", patch: "+Review me" }]);
+        if (route.endsWith("/pulls/8/reviews")) return Response.json(options.method === "GET" ? [] :
+            { id: 1, state: "APPROVED", submitted_at: new Date(Date.now()+1000) });
+        if (route.endsWith("/pulls/8/merge")) {
+            assert.equal(options.method,"PUT");
+            assert.equal(JSON.parse(options.body).sha, "abc");
+            return Response.json({ merged: true });
+        }
+        if (route.endsWith("/git/ref/heads/main")) return Response.json({ object: { sha: "abc" } });
+        if (route.endsWith("/git/refs")) return Response.json({});
+        if (route.endsWith("/pulls") && options.method === "GET") return Response.json(pull ? [pull] : []);
+        if (route.endsWith("/pulls")) {
+            pull = { number: 8, updated_at: new Date(), title: "Ship feature", state: "open", mergeable: false,
+                user: { login: "contributor" }, changed_files: 1,
+                head: { ref: JSON.parse(options.body).head, repo: repository, sha: "abc" }, base: { repo: repository, ref: "main" } };
+            return Response.json(pull);
+        }
+        throw Error("Unexpected GitHub request");
+    };
+    const connection = await call(first,"POST","github/connect",{ back: "/" + path });
+    const state = new URL(connection.url).searchParams.get("state");
+    await call(first,"GET","github/callback?code=test&state=" + state);
+    assert.equal((await call(first,"GET","github/session")).login, "leader");
+    await call(second,"POST","github/" + path,{ name: "team/demo" },403);
+    await call(first,"POST","github/" + path,{ name: "team/demo" });
+    const repoPath = "github/" + path + "/repos/24";
+    await call(first, "GET", "github/" + path + "/repos/42/files", undefined, 404);
+    await call(first, "GET", repoPath + "/files?path=..%2Fprivate", undefined, 400);
+    await call(second, "GET", repoPath + "/files", undefined, 403);
+    assert.equal((await call(first, "GET", repoPath + "/issues")).items.length, 1);
+    const imported = await call(first, "POST", repoPath + "/issues/2/import");
+    assert.equal((await call(first, "POST", repoPath + "/issues/2/import")).id, imported.id);
+    await call(first, "PATCH", imported.id, { title: "New title" });
+    await call(first, "POST", repoPath + "/issues/2/publish");
+    assert.equal(issue.title, "New title");
+    const issueBody = JSON.stringify({ repository, action: "closed", issue: { ...issue, state: "closed", updated_at: "2026-01-03T10:00:00Z" } });
+    const issueSignature = createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET).update(issueBody).digest("hex");
+    const issueDelivery = await first.request.post("/api/github/webhook", { data: issueBody, headers: {
+        "content-type": "application/json", "x-github-event": "issues", "x-hub-signature-256": "sha256=" + issueSignature } });
+    assert.equal(issueDelivery.status(),204);
+    assert.equal((await call(first,"GET",imported.id)).data.status, "COMPLETED");
+    await page.goto("/projects");
+    await page.getByRole("link", { name: "GitHub workspace" }).click();
+    await page.getByRole("button", { name: "Close workspace" }).click();
+    await page.getByRole("button", { name: "Browse repositories" }).click();
+    await page.getByRole("button", { name: "team/demo", exact:true }).click();
+    assert.equal(await page.getByLabel("GitHub repository").inputValue(), "team/demo");
+    await page.getByRole("button", { name: "Open workspace" }).click();
+    const workspace = page.locator(".repo-browser");
+    const tab = name => workspace.getByRole("button", { name, exact: true }).click();
+    await tab("README.md");
+    await workspace.getByText("Hello").waitFor();
+    await tab("Branches");
+    await workspace.getByText("protected", {exact:true}).waitFor();
+    await tab("Commits");
+    await workspace.getByText(/Initial commit/).waitFor();
+    await tab("Actions");
+    await workspace.getByText("success").waitFor();
+    await tab("Issues");
+    await workspace.getByText(/New title/).waitFor();
+    const work = (await call(first,"POST",path + "/tasks",{ title: "Ship feature" })).data;
+    const route = "github/" + path + "/tasks/" + work._id;
+    await page.goto("/tasks?projectId=" + project._id + "&task=" + work._id);
+    await page.getByText("Checklist & comments / GitHub").first().click();
+    await page.getByRole("button", { name: "Create task branch" }).click();
+    await page.getByRole("button", { name: "Copy Git commands" }).waitFor();
+    const started = await call(first,"POST",route + "/branch",{ repo: 24 });
+    assert.equal(started.status, "IN_PROGRESS");
+    await call(first,"PATCH",work._id,{ status: "COMPLETED" },403);
+    const review = await call(first,"POST",route + "/pull",{ repo: 24 });
+    assert.equal(review.status, "IN_REVIEW");
+    await page.goto("/" + path + "?repo=24&pull=8");
+    await workspace.getByText("conflicts", { exact:true }).waitFor();
+    await workspace.locator("summary").click();
+    await workspace.getByText(/Review me/).waitFor();
+    const pullPath = repoPath + "/pulls/8";
+    await call(first, "POST", pullPath + "/merge", { sha: "abc", base: "main" },409);
+    pull.mergeable = true;
+    await call(first, "POST", pullPath + "/merge", { sha: "stale", base: "main" },409);
+    await call(first, "POST", pullPath + "/reviews", { sha: "abc", event: "APPROVE", body: "" });
+    assert.equal((await call(first,"GET",work._id)).data.development.phase, "APPROVED");
+    const wrongTarget = JSON.stringify({ action: "closed", repository, pull_request: { ...pull,
+        merged: true, base: { repo: repository, ref: "unexpected" } } });
+    const wrongSignature = createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET).update(wrongTarget).digest("hex");
+    await first.request.post("/api/github/webhook", { data: wrongTarget, headers: {
+        "content-type": "application/json", "x-github-event": "pull_request", "x-hub-signature-256": "sha256=" + wrongSignature } });
+    assert.equal((await call(first,"GET",work._id)).data.status,"IN_REVIEW");
+    assert.deepEqual(errors, []);
+    console.log("Explorer, history, Actions, issue sync, review, conflicts and stale merge protection passed");
+    const body = JSON.stringify({ action: "closed", repository, pull_request: { number: 8, merged: true,
+        updated_at: new Date(), head: { ref: started.development.branch, repo: repository },
+        base: { ref: "main", repo: repository } } });
+    const signature = createHmac("sha256", process.env.GITHUB_WEBHOOK_SECRET).update(body).digest("hex");
+    for (const value of ["bad", signature, signature]) {
+        const response = await first.request.post("/api/github/webhook", { data: body, headers: {
+            "content-type": "application/json", "x-github-event": "pull_request", "x-hub-signature-256": "sha256=" + value } });
+        assert.equal(response.status(), value === "bad" ? 403 : 204);
+        if (value === "bad") assert.equal((await call(first,"GET",work._id)).data.status, "IN_REVIEW");
+    }
+    assert.equal((await call(first,"GET",work._id)).data.status, "COMPLETED");
+    await call(first,"POST",pullPath + "/merge", { sha: "abc", base: "main" });
+    await call(second,"DELETE",route + "/branch",undefined,403);
+    await call(first,"DELETE",route + "/branch");
+    assert.equal((await call(first,"GET",work._id)).data.development, undefined);
+    globalThis.fetch = originalFetch;
+    const planPath = path + "/planning";
+    const plan = () => call(first, "GET", planPath);
+    const changePlan = async body => call(first, "POST", planPath, { revision:(await plan()).project.planRevision, ...body });
+    const sprint = { kind:"sprints", action:"save", name:"Launch", start:"2027-01-01", end:"2027-01-31" };
+    await call(second, "POST", planPath, sprint, 403);
+    await changePlan(sprint);
+    const sprintId = (await plan()).project.sprints[0]._id;
+    await changePlan({ kind:"sprints", id:sprintId, action:"start" });
+    await changePlan({ kind:"milestones", action:"save", name:"Ship", end:sprint.end });
+    const milestone = (await plan()).project.milestones[0]._id;
+    const recurring = (await call(first,"POST",path+"/tasks",{title:"Monthly report"})).data;
+    const other = (await call(first,"POST",path+"/tasks",{title:"Final review"})).data;
+    const schedule = { kind:"task", version:0, rank:1, sprint:sprintId, milestone, start:"2027-01-29", due:sprint.end };
+    await changePlan({ ...schedule, id:recurring._id, dependencies:[other._id], repeat:"monthly" });
+    await call(first,"POST",planPath,{ ...schedule, id:other._id, dependencies:[recurring._id], revision:(await plan()).project.planRevision },400);
+    await changePlan({ ...schedule, id:other._id, dependencies:[] });
+    await page.goto("/planning?projectId="+project._id);
+    await page.getByRole("button",{name:"Sprints",exact:true}).click();
+    await page.getByText("Blocked by Final review").waitFor();
+    await page.getByRole("button",{name:/Monthly report/}).click();
+    await page.getByLabel("Minutes").fill("42");
+    await page.getByRole("button",{name:"Log time"}).click();
+    await page.getByRole("button",{name:"Time",exact:true}).click();
+    await page.getByText(/42m logged/).waitFor();
+    await page.getByRole("button",{name:"Calendar",exact:true}).click();
+    await page.locator(".plan-month").waitFor();
+    await page.getByRole("button",{name:"Gantt",exact:true}).click();
+    await page.locator(".plan-timeline").waitFor();
+    await call(first,"PATCH",recurring._id,{status:"COMPLETED"});
+    await Promise.all([generateRepeats(project._id),generateRepeats(project._id)]);
+    await changePlan({kind:"sprints",id:sprintId,action:"close"});
+    const planned = (await plan()).tasks;
+    assert.equal(planned.filter(t=>t.title==="Monthly report").length,2);
+    assert.equal(planned.find(t=>t.repeat==="monthly").dueDate.slice(0,10),"2027-02-28");
+    assert.ok(!planned.find(t=>t._id===other._id).sprint);
+    assert.deepEqual(errors, []);
+    console.log("Planner roles, sprint rollover, milestones, dependency cycles, calendar, Gantt, time and concurrent repeats passed");
+    console.log("GitHub authorization, repository roles, branch, pull request and signed merge passed");
     await call(first,"POST","workspace/" + project._id + "/transfer/" + member._id);
     await call(first,"POST","workspace/" + project._id + "/leave");
     await call(first,"GET",path,undefined,403);

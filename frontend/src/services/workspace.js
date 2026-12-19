@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "./api.js";
 
 export function useWorkspace(path, poll = false) {
@@ -21,7 +21,8 @@ export function useWorkspace(path, poll = false) {
             window.removeEventListener("invited", reload);
         };
     }, [path, revision, poll]);
-    return [rows, () => refresh(n => n + 1), error];
+    const retry = useCallback(() => refresh(n => n + 1), []);
+    return [rows, retry, error];
 }
 
 export async function run(action) {

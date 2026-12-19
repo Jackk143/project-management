@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Invitation, Activity } from "../src/models/workspace.js";
+import { GuestInvite, Invitation, Activity } from "../src/models/workspace.js";
 import Project from "../src/models/project.models.js";
 import File from "../src/models/projectfile.models.js";
 import Member from "../src/models/projectmember.models.js";
@@ -22,7 +22,7 @@ test("non-owner cannot start cleanup", async t => {
 for (const result of ["error", "ok", "not found"]) {
     test("project cleanup with storage result " + result, async t => {
         const calls = [];
-        for (const model of [Invitation, Activity]) t.mock.method(model, "deleteMany", async () => {});
+        for (const model of [GuestInvite, Invitation, Activity]) t.mock.method(model, "deleteMany", async () => {});
         t.mock.method(Member, "findOne", async () => ({ role: "OWNER" }));
         t.mock.method(File, "find", async scope => {
             assert.deepEqual(scope, { project: "p" });

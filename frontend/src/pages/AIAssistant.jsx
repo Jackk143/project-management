@@ -326,6 +326,13 @@ const AIAssistant = () => {
                         </div>
                     )}
 
+                    {messages.length === 1 && <div className="work-row ai-prompts">
+                        {["Summarize progress", "Show overdue tasks", "Create task: "].map(prompt =>
+                            <button key={prompt} onClick={() => {
+                                setInput(prompt);
+                                document.querySelector(".ai-composer textarea")?.focus();
+                            }}>{prompt.startsWith("Create") ? "Draft a task" : prompt}</button>)}
+                    </div>}
                     <div className="ai-composer">
                         <textarea
                             rows={3}

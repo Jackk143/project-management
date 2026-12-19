@@ -3,11 +3,39 @@ import mongoose from "mongoose";
 import Member from "../models/projectmember.models.js";
 import Project from "../models/project.models.js";
 import Task from "../models/task.models.js";
-import { Invitation, Activity, record } from "../models/workspace.js";
+import { createHash } from "node:crypto";
+import { GuestInvite, Invitation, Activity, record } from "../models/workspace.js";
 import { verifyJWT, requireProjectRole } from "../middlewares/auth.middlewares.js";
 
 const router = Router();
+function guestFilter(token) {
+    check(typeof token === "string" && /^[a-f0-9]{64}$/.test(token), "Invalid invitation");
+    return { digest: createHash("sha256").update(token).digest("hex"), expiresAt: { $gt: new Date() } };
+}
+
+router.post("/guest/preview", async ({ body }, res) => {
+    const invite = await GuestInvite.findOne(guestFilter(body?.token)).populate("project", "name");
+    check(invite?.project, "Invitation expired, cancelled or already used.", 404);
+    res.json(invite);
+});
 router.use(verifyJWT);
+router.post("/guest/:action", async ({ body, params, user }, res) => {
+    check(["accept", "decline"].includes(params.action), "Invalid response");
+    const filter = { ...guestFilter(body?.token), email: user.email.toLowerCase() };
+    let projectId;
+    await mongoose.connection.transaction(async session => {
+        const invite = await GuestInvite.findOneAndDelete(filter, { session });
+        check(invite, "Invitation unavailable for this account.", 404);
+        const { project, role } = invite;
+        projectId = project;
+        if (params.action === "decline") return;
+        check(await Project.exists({ _id: project }).session(session), "Project removed", 404);
+        await Member.updateOne({ project, user: user._id }, { $setOnInsert: { role } }, { upsert: true, session });
+        await Invitation.deleteOne({ project, user: user._id }, { session });
+        await Activity.create([{ project, actor: user._id, text: "Joined by invitation" }], { session });
+    });
+    res.json({ projectId });
+});
 const manager = requireProjectRole("OWNER", "ADMIN");
 const scope = async user => Member.distinct("project", { user });
 function check(value, message, statusCode = 400) {
@@ -41,9 +69,13 @@ router.get("/invitations", async ({ user }, res) => {
     res.json(await Invitation.find({ user: user._id }).populate("project", "name"));
 });
 router.get("/:projectId/pending", manager, async ({ params }, res) => {
-    res.json(await Invitation.find({ project: params.projectId }).populate("user", "username name"));
+    const project = params.projectId;
+    const members = await Invitation.find({ project }).populate("user", "username name");
+    const guests = await GuestInvite.find({ project, expiresAt: { $gt: new Date() } });
+    res.json([...members, ...guests]);
 });
 router.delete("/:projectId/pending/:id", manager, async ({ params }, res) => {
+    await GuestInvite.deleteOne({ project: params.projectId, _id: params.id });
     await Invitation.deleteOne({ project: params.projectId, _id: params.id });
     res.sendStatus(204);
 });
@@ -86,7 +118,7 @@ router.post("/:projectId/transfer/:target", requireProjectRole("OWNER"), async (
 
 router.get("/overview", async ({ user }, res) => {
     const ids = await scope(user._id);
-    const tasks = await Task.find({ project: { $in: ids } }).select("project title status dueDate assignedTo").populate("assignedTo","name username");
+    const tasks = await Task.find({ project: { $in: ids } }).select("project title status dueDate assignedTo development.branch").populate("assignedTo","name username");
     res.json(tasks);
 });
 router.get("/feed", async ({ user, query }, res) => {

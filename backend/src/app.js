@@ -1,3 +1,4 @@
+import github, { webhook } from "./routes/github.js";
 import { mailReady } from "./services/mail.js";
 import recovery from "./routes/recovery.js";
 import workspace from "./routes/workspace.js";
@@ -33,6 +34,7 @@ app.use((req, res, next) => {
     }
     next();
 });
+app.post("/api/github/webhook", express.raw({ type: "application/json", limit: "5mb", inflate: false }), webhook);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -44,6 +46,7 @@ app.get("/api/health", (req, res) => {
     });
 });
 
+app.use("/api/github", github);
 app.use("/api/auth", authRoutes);
 app.use("/api/recovery", recovery);
 app.use("/api/projects", projectRoutes);

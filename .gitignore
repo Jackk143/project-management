@@ -2,6 +2,13 @@ node_modules/
 dist/
 .env
 .env.local
+.env.*
+!.env.example
+*.pem
+*.key
 *.log
 backend/uploads/
 *.archive
+archive/
+docs/ui-previews/
+.projectflow-push.git/

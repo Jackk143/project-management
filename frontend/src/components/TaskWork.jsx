@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useWorkspace, run } from "../services/workspace.js";
 import api from "../services/api.js";
 import { updateTask } from "../services/task.service.js";
+import { Development } from "./GitHub.jsx";
 
 function Attachments({ task }) {
     const [files, setFiles] = useState([]);
@@ -42,6 +43,7 @@ function Discussion({ task, edit, items, setItems }) {
         } finally { setBusy(false); }
     });
     return <div className="work-panel">
+        <Development task={task} edit={edit} />
         <strong>Checklist</strong>
         {items.map((item, index) => <div key={index} className="work-row">
             <label><input type="checkbox" checked={!!item.done} disabled={!edit || busy}
@@ -80,15 +82,20 @@ export function Details({ task, edit }) {
     const [items, setItems] = useState(task.checklist || []);
     const [open, setOpen] = useState(false);
     return <details onToggle={e => setOpen(e.currentTarget.open)}>
-        <summary>Checklist &amp; comments</summary>
+        <summary>Checklist &amp; comments{task.repositories?.length ? " / GitHub" : ""}</summary>
         {open && <Discussion task={task} edit={edit} items={items} setItems={setItems} />}
     </details>;
 }
 
-export function Board({ tasks, statuses, move, permission }) {
-    return <div className="work-board">{statuses.map(status => {
+export function Board({ tasks, statuses, move, permission, saving }) {
+    const [target, setTarget] = useState(null);
+    return <div className="work-board" onDragEnd={() => setTarget(null)}>{statuses.map(status => {
         const rows = tasks.filter(t => t.status === status);
-        return <section key={status} onDragOver={e => e.preventDefault()} onDrop={e => {
+        return <section key={status} className={target === status ? "drop-zone" : ""}
+            onDragOver={e => { e.preventDefault(); setTarget(status); }}
+            onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setTarget(null); }}
+            onDrop={e => {
+            setTarget(null);
             e.preventDefault();
             const task = tasks.find(t => t._id === e.dataTransfer.getData("text/plain"));
             if (task && task.status !== status && permission(task.projectId).canEdit) move(task._id, status);
@@ -96,12 +103,12 @@ export function Board({ tasks, statuses, move, permission }) {
             <h3>{status.replaceAll("_", " ")} ({rows.length})</h3>
             {rows.map(task => {
                 const edit = permission(task.projectId).canEdit;
-                return <article className="work-panel" key={task._id} draggable={edit}
+                return <article className="work-panel" key={task._id} draggable={edit && !saving}
                     onDragStart={e => e.dataTransfer.setData("text/plain", task._id)}>
-                    <small>{task.projectName} / {task.priority}</small>
+                    <div className="board-meta"><small>{task.projectName}</small><b data-state={task.priority}>{task.priority}</b></div>
                     <strong>{task.title}</strong>
-                    <small>{task.assignedTo?.name || "Unassigned"} / {task.dueDate?.slice(0,10) || "No deadline"}</small>
-                    {edit && <select value={status} aria-label={"Move " + task.title}
+                    <small>{task.assignedTo?.name || (task.inviteEmail ? "Invite pending" : "Unassigned")} / {task.dueDate?.slice(0,10) || "No deadline"}</small>
+                    {edit && <select disabled={!!saving} value={status} aria-label={"Move " + task.title}
                         onChange={e => move(task._id, e.target.value)}>
                         {statuses.map(s => <option key={s} value={s}>{s.replaceAll("_"," ")}</option>)}
                     </select>}

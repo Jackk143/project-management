@@ -27,8 +27,12 @@ const register = async (req, res) => {
             username,
             email,
             password,
-            name
-        });
+            name,
+            otp: req.body.otp
+        }, req.ip);
+        if (user.verificationRequired) {
+            return res.status(202).json({ success: true, data: user });
+        }
 
         return res.status(201).json({
             success: true,
@@ -37,7 +41,7 @@ const register = async (req, res) => {
         });
 
     } catch (error) {
-        return res.status(400).json({
+        return res.status(error.statusCode || 400).json({
             success: false,
             message: error.message
         });

@@ -1,15 +1,50 @@
-import { randomUUID } from "node:crypto";
+import { sendMail } from "./mail.js";
+import { randomInt, randomUUID, createHmac } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
 import User from "../models/user.models.js";
 
-const registerUser = async ({ username, email, password, name }) => {
+const pending = new Map();
+const requests = new Map();
+setInterval(() => {
+    for (const [email, entry] of pending) if (entry.until <= Date.now()) pending.delete(email);
+    for (const [ip, entry] of requests) if (entry.until <= Date.now()) requests.delete(ip);
+}, 60000).unref();
+
+function digest(email, code) {
+    return createHmac("sha256", process.env.JWT_SECRET).update(email + ":" + code).digest("hex");
+}
+
+function guard(condition, message, statusCode = 400) {
+    if (!condition) throw Object.assign(new Error(message), { statusCode });
+}
+
+const registerUser = async ({ username, email, password, name, otp }, ip) => {
     validatePassword(password);
     if (typeof email !== "string" || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
         throw new Error("Enter a valid email address");
     }
     validateProfile(name, username);
+    email = email.trim().toLowerCase();
+    username = username.trim();
+    guard(email.length <= 254 && !/[,;<>]/.test(email), "Enter a valid email address");
+    if (otp !== undefined) {
+        const entry = pending.get(email);
+        guard(entry && entry.until > Date.now(), "Code expired. Request another code.");
+        guard(entry.ready, "Wait for your email to arrive.");
+        guard(typeof otp === "string" && /^\d{6}$/.test(otp), "Enter the six-digit code.");
+        if (entry.hash !== digest(email, otp)) {
+            if (--entry.remaining === 0) pending.delete(email);
+            throw new Error(entry.remaining ? "Incorrect code. Try again." : "Too many attempts. Request another code.");
+        }
+        pending.delete(email);
+    } else {
+        const now = Date.now();
+        const limit = requests.get(ip);
+        guard(!limit || limit.until <= now || limit.count < 15, "Too many requests. Try again later.", 429);
+        requests.set(ip, limit && limit.until > now ? { ...limit, count: limit.count + 1 } : { until: now + 600000, count: 1 });
+    }
     const existingUser = await User.findOne({
         $or: [{ email }, { username }]
     });
@@ -18,12 +53,29 @@ const registerUser = async ({ username, email, password, name }) => {
         throw new Error("User with this email or username already exists");
     }
 
+    if (otp === undefined) {
+        const now = Date.now();
+        const previous = pending.get(email);
+        guard(!previous || previous.retry <= now, "Wait one minute before requesting another code.", 429);
+        const code = randomInt(100000, 1000000).toString();
+        const entry = { hash: digest(email, code), until: now + 600000, retry: now + 60000, remaining: 5, ready: false };
+        pending.set(email, entry);
+        const sent = await sendMail(email, "ProjectFlow | Verify your email",
+            "Your ProjectFlow verification code is " + code + ". It expires in 10 minutes. Do not share this code.");
+        if (!sent) {
+            pending.delete(email);
+            throw Object.assign(new Error("Could not send a code. Ask the administrator to check email delivery."), { statusCode: 503 });
+        }
+        entry.ready = true;
+        return { verificationRequired: true };
+    }
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const user = await User.create({
         username,
         email,
         password: hashedPassword,
+        emailVerified: true,
         name
     });
 

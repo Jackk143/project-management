@@ -1,0 +1,77 @@
+.github-panel .repo-browser {
+    min-width:0;
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    padding:16px;
+    gap:12px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    color:var(--text);
+    font-size:14px;
+}
+.repo-browser legend { font-size:16px; color:#222e4d; }
+.repo-browser .repo-line, .repo-browser .repo-item {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:8px;
+}
+.repo-browser .repo-nav {
+    padding:5px;
+    background:#f5f6fc;
+    border-radius:12px;
+    gap:4px;
+}
+.repo-browser button {
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    font:inherit;
+    cursor:pointer;
+    overflow-wrap:anywhere;
+    text-align:left;
+}
+.repo-browser .repo-nav button, .repo-browser .repo-item button:first-child { border:0; background:transparent; }
+.repo-browser .repo-nav button:last-child { margin-left:auto; }
+.repo-browser button[aria-pressed=true], .repo-browser button.repo-primary {
+    background:#5544d6;
+    color:white;
+}
+.repo-browser button:disabled { cursor:default; opacity:.55; }
+.repo-browser .repo-item { padding:7px 0; border-bottom:1px solid var(--border); }
+.repo-browser .repo-item > :first-child { margin-right:auto; font-weight:600; color:#37416b; }
+.repo-browser small { font-size:13px; color:#56647e; }
+.repo-browser .repo-status {
+    border-radius:16px;
+    padding:4px 9px;
+    font-size:12px;
+    text-transform:capitalize;
+    color:#4944ba;
+    background:#eeedff;
+}
+.repo-browser :is([data-state=success],[data-state=merged],[data-diff="+"]) { color:#116c56; background:#ddf7ef; }
+.repo-browser :is([data-state=failure],[data-state=conflicts],[data-diff="-"]) { color:#a42345; background:#ffedf1; }
+.repo-browser pre {
+    overflow:auto;
+    white-space:pre;
+    max-height:410px;
+    line-height:1.6;
+    tab-size:4;
+    color:#1e2e4c;
+}
+.repo-browser summary { cursor:pointer; font-weight:600; }
+.repo-browser textarea {
+    width:100%;
+    min-height:90px;
+    padding:12px;
+    margin-bottom:10px;
+    border:1px solid var(--border);
+    border-radius:9px;
+    font:inherit;
+}
+.repo-review { padding:12px; background:#f6f7fc; border-radius:10px; }
+.repo-review p { white-space:pre-wrap; }
+@media (max-width:600px) {
+    .github-panel .repo-browser { padding:9px; }
+    .repo-browser button { padding:7px; font-size:13px; }
+}

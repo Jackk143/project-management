@@ -1,6 +1,7 @@
 import ProjectMember from "../models/projectmember.models.js";
-import { sendMail, site } from "./mail.js";
-import { Invitation } from "../models/workspace.js";
+import { deliverMail, sendMail, site } from "./mail.js";
+import { randomBytes, createHash } from "node:crypto";
+import { GuestInvite, Invitation } from "../models/workspace.js";
 import Task from "../models/task.models.js";
 import User from "../models/user.models.js";
 import Project from "../models/project.models.js";
@@ -29,6 +30,19 @@ const addMember = async ({
             : { username: lookup })
         : await User.findById(userId);
 
+    if (invite && !user && lookup.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(lookup)) {
+        const email = lookup.toLowerCase();
+        const token = randomBytes(32).toString("hex");
+        const digest = createHash("sha256").update(token).digest("hex");
+        const expiresAt = new Date(Date.now() + 7 * 86400000);
+        const invitation = await GuestInvite.findOneAndUpdate({ project: projectId, email },
+            { $set: { digest, expiresAt, role } }, { upsert: true, returnDocument: "after" });
+        const link = site() + "/join#" + token;
+        const { sent, reason } = await deliverMail(email, "ProjectFlow | Join a project",
+            "You are invited to join " + project.name + " as " + role +
+            ". Create your account and review the invitation within seven days: " + link);
+        return { _id: invitation._id, email, role, link, sent, reason, expiresAt };
+    }
     if (!user) {
         throw new Error("User not found");
     }

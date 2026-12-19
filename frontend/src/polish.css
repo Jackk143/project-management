@@ -1,0 +1,90 @@
+:root {
+    --accent: #5744d9;
+    --accent-bg: #eeebff;
+    --border: #e0e5ef;
+    --shadow: 0 3px 10px #24366306, 0 1px 2px #24366304;
+}
+
+.app-main { background: #f5f7fc; min-height: 100dvh; }
+.app-sidebar {
+    background: linear-gradient(165deg, #22284e, #171b37 70%);
+    border: 0;
+    scrollbar-color: #555e86 transparent;
+}
+.app-sidebar .pf-brand, .app-sidebar .side-head button { color: white; }
+.app-sidebar .sidebar-link { color: #d7dcf4; }
+.app-sidebar .sidebar-link svg { color: #acb8ed; }
+.app-sidebar .sidebar-nav small { color: #a5afd8; }
+.app-sidebar .sidebar-link:hover, .side-head button:hover { background: #ffffff14; color: white; }
+.app-sidebar .sidebar-link.active { background: #6452df; color: white; }
+.app-sidebar .sidebar-link.active svg { color: white; }
+.app-sidebar .sidebar-link b { background: #edeaff; color: #4636ae; }
+.app-sidebar .side-add, .app-sidebar .side-add svg { color: #77e5d0; }
+.side-projects, .sidebar-bottom { border-color: #ffffff21; }
+
+.dash-stats a:nth-child(1), .project-card:nth-child(4n+1) { --tone:#316cd8; --wash:#e6efff; }
+.dash-stats a:nth-child(2), .project-card:nth-child(4n+2) { --tone:#7450db; --wash:#eee8ff; }
+.dash-stats a:nth-child(3), .project-card:nth-child(4n+3) { --tone:#078471; --wash:#dcf7f0; }
+.dash-stats a:nth-child(4), .project-card:nth-child(4n) { --tone:#bd521d; --wash:#ffecde; }
+.dash-stats a {
+    background: linear-gradient(110deg,var(--wash),#ffffffad);
+    border-color: color-mix(in srgb,var(--tone) 16%,white);
+    color: #414b65;
+}
+.dash-stats .metric { background: var(--tone); color: white; }
+.dash-stats a:hover { border-color: var(--tone); }
+.project-card { border-top: 4px solid var(--tone); }
+.project-card .project-icon { background: var(--wash); color: var(--tone); }
+.project-card-button:hover { background: color-mix(in srgb,var(--wash) 36%,white); }
+.project-sections {
+    display:flex;
+    align-items:center;
+    background:white;
+    padding:5px;
+    gap:4px;
+    border:1px solid var(--border);
+    border-radius:14px;
+    width:fit-content;
+    max-width:100%;
+    flex-wrap:wrap;
+}
+.project-sections :is(button,a), .task-tools .filter-toggle {
+    padding:9px 16px;
+    border:0;
+    border-radius:9px;
+    background:white;
+    color:#505b74;
+    font:inherit;
+    font-size:14px;
+    font-weight:650;
+    line-height:20px;
+    text-decoration:none;
+    text-align:center;
+}
+.project-sections :is(button,a):hover, .task-tools .filter-toggle:hover {
+    background:var(--accent-bg);
+    color:var(--accent);
+}
+.project-sections [aria-pressed=true], .task-tools .filter-toggle[aria-expanded=true],
+.task-tools .switcher [aria-pressed=true] { background:var(--accent); color:white; }
+.project-people { display:flex; flex-direction:column; gap:14px; align-items:stretch; }
+.project-people > div { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.project-people strong { overflow-wrap:anywhere; font-size:14px; }
+.project-people details { font-size:13px; overflow-wrap:anywhere; }
+.team-access summary, .project-people summary { cursor:pointer; font-weight:650; color:var(--accent); }
+.team-access[open] summary { margin-bottom:16px; }
+.member-row-item:nth-child(3n+2) .member-avatar { color:#116b62; background:#d6f6ee; }
+.member-row-item:nth-child(3n) .member-avatar { color:#3055ad; background:#e5edff; }
+.task-tools .filter-toggle { border:1px solid var(--border); }
+.task-tools .clear-filters { margin:0; }
+.task-tools input[type=search] { flex:1; min-width:160px; max-width:360px; margin-left:auto; background:white; }
+.task-filters { grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); }
+.task-filters-card { border-color:#dcd6fa; }
+@media (max-width:720px) {
+    .project-sections { width:100%; gap:2px; }
+    .project-sections :is(button,a) { flex:1; padding:9px 4px; font-size:12px; }
+    .task-tools input[type=search] { order:1; flex-basis:100%; max-width:none; }
+    .task-tools .filter-toggle { padding:7px 9px; font-size:12px; }
+    .task-tools .clear-filters { margin-left:auto; padding-inline:4px; }
+    .task-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

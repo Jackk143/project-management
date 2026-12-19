@@ -1,3 +1,4 @@
+import VerifySignup from "../components/VerifySignup.jsx";
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/useAuth.js";
@@ -17,7 +18,7 @@ const Register = () => {
     });
 
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState("");
+    const [pending, setPending] = useState(false);
 
     const handleChange = (e) => {
         setFormData({
@@ -30,18 +31,12 @@ const Register = () => {
         e.preventDefault();
 
         setError("");
-        setSuccess("");
+
 
         try {
             await register(formData);
 
-            setSuccess(
-                "Account created successfully! Redirecting..."
-            );
-
-            setTimeout(() => {
-                navigate("/login");
-            }, 1000);
+            setPending(true);
         } catch (error) {
             setError(
                 error.response?.data?.message ||
@@ -49,6 +44,10 @@ const Register = () => {
             );
         }
     };
+
+    if (pending) return <AuthLayout title="Verify your email" subtitle="One last step to create your account">
+        <VerifySignup fields={formData} back={() => setPending(false)} complete={() => navigate("/login", { replace: true })} />
+    </AuthLayout>;
 
     return (
         <AuthLayout
@@ -59,12 +58,6 @@ const Register = () => {
                 {error && (
                     <div className="auth-error">
                         {error}
-                    </div>
-                )}
-
-                {success && (
-                    <div className="auth-success">
-                        {success}
                     </div>
                 )}
 
@@ -111,8 +104,8 @@ const Register = () => {
                     disabled={loading}
                 >
                     {loading
-                        ? "Creating account..."
-                        : "Create account"}
+                        ? "Sending code..."
+                        : "Send verification code"}
                 </Button>
             </form>
 

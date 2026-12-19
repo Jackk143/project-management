@@ -1,5 +1,5 @@
 import "./env.js";
-import { mailIssues, site } from "./services/mail.js";
+import { gmailTransport, mailIssues, site, provider } from "./services/mail.js";
 
 const issues = mailIssues();
 if (issues.length) {
@@ -8,5 +8,13 @@ if (issues.length) {
     process.exitCode = 1;
 } else {
     console.log("Email settings present. Link destination", site());
-    console.log("Offline check only. No email sent or credentials verified.");
+    if (provider() === "gmail") {
+        try {
+            await gmailTransport().verify();
+            console.log("Gmail SMTP authentication succeeded. No message sent.");
+        } catch (error) {
+            console.error("Gmail SMTP verification failed", error.code || "connection error");
+            process.exitCode = 1;
+        }
+    } else console.log("Resend configuration present. Offline check only.");
 }

@@ -9,6 +9,10 @@ const projectSchema = new mongoose.Schema(
             maxlength: 100
         },
 
+        repositories: [{ _id: false, id: Number, name: String, base: String }],
+        sprints: [{ name: String, start: String, end: String, state: String }],
+        milestones: [{ name: String, end: String, reached: Boolean }],
+        planRevision: { type: Number, default: 0 },
         description: {
             type: String,
             trim: true,

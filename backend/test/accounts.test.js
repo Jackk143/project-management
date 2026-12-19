@@ -1,3 +1,4 @@
+import axios from "axios";
 import test from "node:test";
 import assert from "node:assert/strict";
 import app from "../src/app.js";
@@ -47,7 +48,13 @@ test("account lifecycle using the real HTTP routes with in-memory user storage",
     const login = { email: "demo@example.org", password: "initialPassword" };
     const profile = { name: "Test User", username: "tester" };
     await request("register", 400, { ...login, ...profile, password: "short" });
-    await request("register", 201, { ...login, ...profile });
+    process.env.MAIL_PROVIDER = "resend";
+    process.env.MAIL_FROM = "test@example.invalid";
+    process.env.RESEND_API_KEY = "mock";
+    let otp;
+    t.mock.method(axios, "post", async (_, body) => { otp = body.text.match(/\d{6}/)[0]; });
+    await request("register", 202, { ...login, ...profile });
+    await request("register", 201, { ...login, ...profile, otp });
     const session = await request("login", 200, login);
     assert.equal(session.data.user._id, "user1");
     await request("me", 401, profile, "", "PATCH");

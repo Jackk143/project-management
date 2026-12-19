@@ -13,12 +13,12 @@ export function TeamTools({ id, role, members }) {
         await api.post("/workspace/" + id + "/" + url);
         window.location.assign("/projects");
     });
-    return <section className="work-panel">
-        <h3>Team access</h3>
+    return <details className="work-panel team-access">
+        <summary>Team access{pending.length > 0 && " (" + pending.length + " pending)"}</summary>
         {manage && <>
             <p>{error || (pending.length ? "Pending invitations" : "No pending invitations")}</p>
             {pending.map(inv => <div className="work-row" key={inv._id}>
-                @{inv.user?.username} - {inv.role}
+                {inv.email || "@" + inv.user?.username} - {inv.role}
                 <button onClick={() => run(async () => {
                     await api.delete("/workspace/" + id + "/pending/" + inv._id);
                     reload();
@@ -37,7 +37,7 @@ export function TeamTools({ id, role, members }) {
             </select>
             <button>Transfer ownership</button>
         </form> : <button onClick={() => change("leave", "Leave this project and release your tasks?")}>Leave project</button>}
-    </section>;
+    </details>;
 }
 
 export function Inbox() {
@@ -47,7 +47,7 @@ export function Inbox() {
     const [feed, reload, issue] = useWorkspace("feed", true);
     const [only, filter] = useState(false);
     const unread = feed.filter(row => row.unread);
-    return <div className="page-shell">
+    return <div className="page-shell inbox-page">
         <h1>Inbox</h1>
         <section className="work-panel"><h3>Invitations</h3>
             {!user.emailVerified && <Link to="/settings">Verify your email in Settings to see task invitations.</Link>}
@@ -58,14 +58,14 @@ export function Inbox() {
                 <div className="work-row">{["Accept","Decline"].map(label =>
                     <button key={label} onClick={() => run(async () => {
                         await api.post("/workspace/task-invites/" + t._id + "/" + label.toLowerCase());
-                        reloadOffers(); refresh(); reload();
+                        reloadOffers(); refresh(); reload(); window.dispatchEvent(new Event("projects-changed"));
                     })}>{label}</button>)}</div>
             </article>)}
             {invites.map(i => <div className="work-row" key={i._id}>
                 {i.project?.name} - {i.role}
                 {["Accept","Decline"].map(label => <button key={label} onClick={() => run(async () => {
                     await api.post("/workspace/invitations/" + i._id + "/" + label.toLowerCase());
-                    refresh(); reload();
+                    refresh(); reload(); window.dispatchEvent(new Event("projects-changed"));
                 })}>{label}</button>)}
             </div>)}
         </section>
@@ -74,7 +74,7 @@ export function Inbox() {
                 <label><input type="checkbox" checked={only} onChange={e => filter(e.target.checked)} /> Mentions</label>
                 <button disabled={!unread.length} onClick={() => run(async () => {
                     await api.post("/workspace/read", { ids: unread.map(i => i._id) });
-                    reload();
+                    reload(); window.dispatchEvent(new Event("inbox-changed"));
                 })}>Mark all read</button>
             </div>
             {issue || (!feed.length && "No recent activity")}
@@ -88,24 +88,22 @@ export function Inbox() {
     </div>;
 }
 
-export function Insights() {
-    const [tasks,, error] = useWorkspace("overview");
-    const { user } = useAuth();
-    const open = tasks.filter(t => t.status !== "COMPLETED");
-    const today = new Date().toISOString().slice(0,10);
-    const mine = open.filter(t => t.assignedTo?._id === user._id);
-    const counts = new Map();
-    for (const task of open) {
-        const label = task.assignedTo?.username || "Unassigned";
-        counts.set(label, (counts.get(label) || 0) + 1);
-    }
-    return <section className="work-panel">
-        <h3>Workload - {open.filter(t => t.dueDate && t.dueDate.slice(0,10) < today).length} overdue</h3>
-        {error || (!open.length && "No open tasks")}
-        {[...counts].map(([label, count]) => <div className="work-row" key={label}>
-            <span>{label}</span><progress value={count} max={open.length} /> {count} open
-        </div>)}
-        <h3>My open tasks - {mine.length}</h3>
-        {mine.map(t => <Link key={t._id} to={"/tasks?projectId=" + t.project}>{t.title} - {t.dueDate?.slice(0,10) || "No deadline"}</Link>)}
+export function InviteReceipt({ result, projectId, dismiss }) {
+    const [copied, setCopied] = useState(false);
+    if (!result || result.projectId !== projectId) return null;
+    return <section className="work-panel invite-receipt" role="status">
+        <strong>{result.link ? (result.sent ? "Invitation submitted for delivery" : "Invitation created. Email delivery failed.") : "Invitation available in the recipient's Inbox"}</strong>
+        {result.link && <>
+            {!result.sent && result.reason && <p role="alert">{result.reason}</p>}
+            {["localhost", "127.0.0.1", "[::1]"].includes(new URL(result.link).hostname) &&
+                <p role="alert">Local link only. Open it in a private window on this computer. To invite someone elsewhere, create a new link after deployment.</p>}
+            <p>Share only with {result.email}. This link expires in seven days. Sending a replacement invalidates it.</p>
+            <input aria-label="Invitation link" readOnly value={result.link} onFocus={e => e.target.select()} />
+            <button onClick={async () => {
+                try { await navigator.clipboard.writeText(result.link); setCopied(true); }
+                catch { window.alert("Select the link and copy it manually."); }
+            }}>{copied ? "Copied" : "Copy invitation link"}</button>
+        </>}
+        <button onClick={dismiss}>Dismiss</button>
     </section>;
 }

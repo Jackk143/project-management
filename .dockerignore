@@ -2,5 +2,9 @@
 **/dist
 **/.git
 **/.env*
+**/*.pem
+**/*.key
 **/uploads
-legacy-ui
+archive
+docs
+.projectflow-push.git

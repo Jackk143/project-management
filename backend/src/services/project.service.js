@@ -1,4 +1,4 @@
-import { Invitation, Activity } from "../models/workspace.js";
+import { GuestInvite, Invitation, Activity } from "../models/workspace.js";
 import Task from "../models/task.models.js";
 import ProjectFile from "../models/projectfile.models.js";
 import { deleteFromCloudinary } from "../utils/cloudinary.js";
@@ -132,6 +132,7 @@ const deleteProject = async ({ projectId, userId }) => {
         await deleteFromCloudinary(file);
         await ProjectFile.deleteOne({ _id: file._id });
     }
+    await GuestInvite.deleteMany(scope);
     await Invitation.deleteMany(scope);
     await Activity.deleteMany(scope);
     await Task.deleteMany(scope);
